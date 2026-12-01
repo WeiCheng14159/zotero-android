@@ -11,6 +11,8 @@ env:
 
 jobs:
   build:
+    # Publishing to Google Play needs Zotero's signing secrets; forks use release.yml instead.
+    if: github.repository == 'zotero/zotero-android'
 
     runs-on: ubuntu-latest
 

@@ -1,0 +1,10 @@
+version: 2
+updates:
+  # Keep the CI/CD actions current; app dependencies follow upstream Zotero.
+  - package-ecosystem: github-actions
+    directories: ['/', '/.github/actions/*']
+    schedule:
+      interval: monthly
+    groups:
+      github-actions:
+        patterns: ['*']

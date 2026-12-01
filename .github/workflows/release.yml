@@ -1,0 +1,55 @@
+name: Release
+
+# Push a version tag to publish a GitHub release with the APK attached:
+#   git tag -a v1.0.0 -m "Zotero Podcast 1.0.0" && git push origin v1.0.0
+# Tags with a suffix (v1.1.0-beta.1) are published as pre-releases.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build and publish release
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out (with submodules)
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Prepare build
+        uses: ./.github/actions/prepare-build
+
+      - name: Run unit tests
+        run: ./gradlew testDevDebugUnitTest
+
+      - name: Build APK
+        run: ./gradlew assembleDevDebug
+
+      - name: Package release files
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          mkdir -p dist
+          cp app/build/outputs/apk/dev/debug/app-dev-debug.apk "dist/zotero-podcast-${version}.apk"
+          (cd dist && sha256sum ./*.apk > SHA256SUMS.txt)
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --verify-tag \
+            --title "Zotero Podcast ${GITHUB_REF_NAME}" \
+            --generate-notes \
+            "${flags[@]}"
