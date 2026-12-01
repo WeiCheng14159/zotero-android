@@ -90,6 +90,7 @@ import org.zotero.android.screens.reader.data.ReaderAnnotationsFilter
 import org.zotero.android.screens.reader.data.ReaderArgs
 import org.zotero.android.screens.reader.data.ReaderDocumentData
 import org.zotero.android.screens.reader.data.ReaderFileType
+import org.zotero.android.screens.reader.readaloud.ReadAloudController
 import org.zotero.android.screens.reader.data.ReaderOutline
 import org.zotero.android.screens.reader.data.ReaderPage
 import org.zotero.android.screens.reader.data.ReaderWebData
@@ -162,6 +163,7 @@ class ReaderViewModel @Inject constructor(
     private val lastReadWatcher: LastReadWatcher,
     private val progressHandler: SyncProgressHandler,
     private val documentWorkerController: DocumentWorkerController,
+    val readAloudController: ReadAloudController,
 
     stateHandle: SavedStateHandle,
 ) : BaseViewModel2<ReaderViewState, ReaderViewEffect>(ReaderViewState())  {
@@ -449,6 +451,7 @@ class ReaderViewModel @Inject constructor(
 
         initState()
         setupWebCallChainEventStream()
+        readAloudController.init(scope = viewModelScope, prepareDocument = ::ensureSDTPackLoaded)
         startObservingTheme()
         startObservingSearchTerm()
         startObservingRequestThumbnailRender()
@@ -488,6 +491,14 @@ class ReaderViewModel @Inject constructor(
 
     fun initEveryTime(webView: ReaderCustomWebView) {
         restartDisableForceScreenOnTimer()
+        // A new web view (Activity recreated, or the reader left composition on phones) loads the
+        // reader page from scratch, without the SDT pack or Read Aloud segments.
+        val isReload = this.readerWebView != null
+        readerPageLoad++
+        if (isReload) {
+            didSetSDTPack = false
+            readAloudController.onReaderReloaded()
+        }
         this.readerWebView = webView
         webView.selectionActionModeDelegate = object : ReaderSelectionActionModeDelegate {
             override fun hasValidSelection(): Boolean = viewState.selectedText != null
@@ -516,6 +527,9 @@ class ReaderViewModel @Inject constructor(
         rendererGoneTimestamps.add(now)
         Timber.e("ReaderViewModel: web content process gone, didCrash=$didCrash, count in window=${rendererGoneTimestamps.size}")
         trimMemoryJob?.cancel()
+        // The reloaded reader has neither the SDT pack nor Read Aloud segments
+        didSetSDTPack = false
+        readAloudController.onReaderReloaded()
         if (rendererGoneTimestamps.size > MAX_RENDERER_RECOVERIES_IN_WINDOW) {
             triggerEffect(ReaderViewEffect.NavigateBack)
             return
@@ -1693,6 +1707,7 @@ class ReaderViewModel @Inject constructor(
         item?.removeAllChangeListeners()
         annotationItems?.removeAllChangeListeners()
 
+        readAloudController.release()
         deinitialiseReader()
         super.onCleared()
     }
@@ -1956,6 +1971,7 @@ class ReaderViewModel @Inject constructor(
 
             this.item?.removeAllChangeListeners()
             this.item = item
+            readAloudController.setTitle(item.parent?.displayTitle?.takeIf { it.isNotBlank() } ?: item.displayTitle)
             startObservingItem()
 
             this.annotationItems?.removeAllChangeListeners()
@@ -2672,6 +2688,43 @@ class ReaderViewModel @Inject constructor(
     }
 
     private var didSetSDTPack = false
+    /** Incremented whenever the reader page is (re)loaded into a web view. */
+    private var readerPageLoad = 0
+    private val sdtPackMutex = Mutex()
+
+    /** Generates (or reads the cached) structured document text and hands it to the reader. */
+    private suspend fun ensureSDTPackLoaded() = sdtPackMutex.withLock {
+        if (didSetSDTPack) {
+            return@withLock
+        }
+        val webViewGeneration = viewState.webViewGeneration
+        val pageLoad = readerPageLoad
+        val contentType = when (viewState.fileType) {
+            ReaderFileType.EPUB -> "application/epub+zip"
+            ReaderFileType.HTML -> "text/html"
+            else -> "application/pdf"
+        }
+        val pack = documentWorkerController.getOrGenerateSDTPack(
+            file = this@ReaderViewModel.originalFile,
+            contentType = contentType,
+            onProgress = { progress ->
+                Timber.i("ReaderViewModel: SDT generation progress: $progress")
+            },
+        )
+        val applied = readerWebCallChainExecutor.setSDTPack(
+            bytesBase64 = android.util.Base64.encodeToString(
+                pack.bytes,
+                android.util.Base64.NO_WRAP
+            ),
+            packVersion = pack.packVersion,
+            schemaMajorVersion = pack.schemaMajorVersion,
+        )
+        // The reader may have been recreated (renderer crash, new web view) while the pack was generated.
+        if (!applied || webViewGeneration != viewState.webViewGeneration || pageLoad != readerPageLoad) {
+            throw IllegalStateException("Reader was not ready to receive the SDT pack")
+        }
+        didSetSDTPack = true
+    }
 
     fun toggleReadingMode() {
         val enable = !viewState.readingModeEnabled
@@ -2687,21 +2740,7 @@ class ReaderViewModel @Inject constructor(
                     updateState {
                         copy(readingModeLoading = true)
                     }
-                    val pack = documentWorkerController.getOrGenerateSDTPack(
-                        file = this@ReaderViewModel.originalFile,
-                        onProgress = { progress ->
-                            Timber.i("ReaderViewModel: SDT generation progress: $progress")
-                        },
-                    )
-                    readerWebCallChainExecutor.setSDTPack(
-                        bytesBase64 = android.util.Base64.encodeToString(
-                            pack.bytes,
-                            android.util.Base64.NO_WRAP
-                        ),
-                        packVersion = pack.packVersion,
-                        schemaMajorVersion = pack.schemaMajorVersion,
-                    )
-                    didSetSDTPack = true
+                    ensureSDTPackLoaded()
                     updateState {
                         copy(readingModeLoading = false)
                     }

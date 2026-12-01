@@ -38,6 +38,8 @@ internal fun ReaderTopBar(
     onShowHideSideBar: () -> Unit,
     toPdfSettings: () -> Unit,
     toggleReadingMode: () -> Unit,
+    toggleReadAloud: () -> Unit,
+    isReadAloudActive: Boolean,
     onShowHidePdfSearch: () -> Unit,
     toggleToolbarButton: () -> Unit,
     isToolbarButtonSelected: Boolean,
@@ -66,7 +68,7 @@ internal fun ReaderTopBar(
             }
         },
         actions = {
-            Spacer(modifier = Modifier.width(48.dp))
+            Spacer(modifier = Modifier.width(if (isTablet) 48.dp else 8.dp))
             TooltipBox(
                 positionProvider = rememberTooltipPositionProvider(
                     TooltipAnchorPosition.Below,
@@ -125,6 +127,29 @@ internal fun ReaderTopBar(
                             isSelected = viewState.readingModeEnabled
                         )
                     }
+                }
+            }
+
+            // Read Aloud is offered for PDFs; EPUB / snapshot playback is not verified yet.
+            if (viewState.fileType == ReaderFileType.PDF) {
+                TooltipBox(
+                    positionProvider = rememberTooltipPositionProvider(
+                        TooltipAnchorPosition.Below,
+                        4.dp
+                    ),
+                    tooltip = {
+                        PlainTooltip() {
+                            Text(safeStringResource(Strings.read_aloud))
+                        }
+                    },
+                    state = rememberTooltipState()
+                ) {
+                    IconWithPaddingM3(
+                        unselectedDrawableRes = Drawables.read_aloud_headphones,
+                        selectedDrawableRes = Drawables.read_aloud_headphones,
+                        onToggle = toggleReadAloud,
+                        isSelected = isReadAloudActive
+                    )
                 }
             }
 

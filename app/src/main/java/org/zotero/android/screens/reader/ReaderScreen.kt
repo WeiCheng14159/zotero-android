@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.ui.Alignment
@@ -37,6 +38,7 @@ import org.zotero.android.architecture.ui.ObserveLifecycleEvent
 import org.zotero.android.screens.reader.annotation.ReaderAnnotationNavigationView
 import org.zotero.android.screens.reader.annotationmore.ReaderAnnotationMoreNavigationView
 import org.zotero.android.screens.reader.colorpicker.ReaderColorPickerView
+import org.zotero.android.screens.reader.readaloud.ReadAloudPlayerBar
 import org.zotero.android.screens.reader.data.ReaderFileType
 import org.zotero.android.screens.reader.filter.ReaderFilterView
 import org.zotero.android.screens.reader.search.ReaderSearchScreen
@@ -84,9 +86,14 @@ internal fun ReaderScreen(
 
     ObserveLifecycleEvent { event ->
         when (event) {
+            Lifecycle.Event.ON_START -> {
+                viewModel.readAloudController.onReaderVisibilityChanged(true)
+            }
+
             Lifecycle.Event.ON_STOP -> {
                 currentView.keepScreenOn = false
                 viewModel.onStop()
+                viewModel.readAloudController.onReaderVisibilityChanged(false)
             }
 
             else -> {}
@@ -176,6 +183,8 @@ internal fun ReaderScreen(
             }
         }
 
+        val readAloudState by viewModel.readAloudController.state.collectAsState()
+
         val readerSearchViewModel: ReaderSearchViewModel = hiltViewModel()
         val readerSearchViewState by readerSearchViewModel.viewStates.observeAsState(
             ReaderSearchViewState()
@@ -184,6 +193,7 @@ internal fun ReaderScreen(
         CustomScaffoldM3(
             shouldIncludeTopBarAndNavBarPaddings = viewState.isPdfOrHtml(),
             topBar = {
+              Column {
                 AnimatedContent(
                     targetState = viewState.isTopBarVisible,
                     label = ""
@@ -201,6 +211,8 @@ internal fun ReaderScreen(
                                 onShowHideSideBar = viewModel::toggleSideBar,
                                 toPdfSettings = viewModel::navigateToReaderSettings,
                                 toggleReadingMode = viewModel::toggleReadingMode,
+                                toggleReadAloud = viewModel.readAloudController::toggle,
+                                isReadAloudActive = readAloudState.isVisible,
                                 showPdfSearch = viewState.showPdfSearch,
                                 toggleToolbarButton = viewModel::toggleToolbarButton,
                                 isToolbarButtonSelected = viewState.showCreationToolbar,
@@ -214,7 +226,12 @@ internal fun ReaderScreen(
                         }
                     }
                 }
-
+                ReadAloudPlayerBar(
+                    state = readAloudState,
+                    controller = viewModel.readAloudController,
+                    compact = !viewState.isTopBarVisible,
+                )
+              }
             },
         ) {
             when (viewState.fileType) {

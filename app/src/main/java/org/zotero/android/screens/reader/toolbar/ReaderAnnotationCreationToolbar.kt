@@ -37,6 +37,7 @@ import androidx.compose.material3.TooltipDefaults.rememberTooltipPositionProvide
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -236,7 +237,9 @@ internal fun BoxScope.ReaderAnnotationCreationToolbar(
     // In full-screen mode (top bar hidden) the system bars are hidden too and a PDF/HTML page is drawn
     // edge to edge, so the toolbar must stay below the status bar / camera cutout strip itself.
     // The "ignoring visibility" insets keep reporting the bar height while the bars are hidden.
-    val topSystemInsetPx = if (viewState.isPdfOrHtml() && !viewState.isTopBarVisible) {
+    // The Read Aloud mini player already keeps the page below the system bars.
+    val readAloudState by viewModel.readAloudController.state.collectAsState()
+    val topSystemInsetPx = if (viewState.isPdfOrHtml() && !viewState.isTopBarVisible && !readAloudState.isVisible) {
         WindowInsets.statusBarsIgnoringVisibility
             .union(WindowInsets.displayCutout)
             .getTop(density)

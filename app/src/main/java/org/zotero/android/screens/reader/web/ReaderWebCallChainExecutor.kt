@@ -703,12 +703,13 @@ class ReaderWebCallChainExecutor @Inject constructor(
         }
     }
 
-    suspend fun setSDTPack(bytesBase64: String, packVersion: Int, schemaMajorVersion: Int) {
+    /** Returns false when the reader view did not exist yet, so the pack was not applied. */
+    suspend fun setSDTPack(bytesBase64: String, packVersion: Int, schemaMajorVersion: Int): Boolean {
         return suspendCancellableCoroutine { cont ->
             val javascript =
-                "javascript:setSDTPack({ bytes: '$bytesBase64', packVersion: $packVersion, schemaMajorVersion: $schemaMajorVersion });"
-            readerWebViewHandler.evaluateJavascript(javascript) {
-                cont.resume(Unit)
+                "(function () { if (!window._view) { return false; } setSDTPack({ bytes: '$bytesBase64', packVersion: $packVersion, schemaMajorVersion: $schemaMajorVersion }); return true; })();"
+            readerWebViewHandler.evaluateJavascript(javascript) { result ->
+                cont.resume(result == "true")
             }
         }
     }

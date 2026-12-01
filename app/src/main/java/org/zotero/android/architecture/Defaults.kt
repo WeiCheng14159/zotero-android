@@ -50,6 +50,7 @@ open class Defaults @Inject constructor(
     private val activeLineWidth = "activeLineWidth"
     private val activeEraserSize = "activeEraserSize"
     private val activeFontSize = "activeFontSize"
+    private val readAloudSpeed = "readAloudSpeed"
     private val shareExtensionIncludeTags = "shareExtensionIncludeTags"
     private val quickCopyStyleId = "quickCopyStyleId"
     private val quickCopyCslLocaleId = "quickCopyCslLocaleId"
@@ -160,6 +161,14 @@ open class Defaults @Inject constructor(
 
     fun getActiveFontSize(): Float {
         return sharedPreferences.getFloat(activeFontSize, 12f )
+    }
+
+    fun setReadAloudSpeed(speed: Float) {
+        sharedPreferences.edit { putFloat(readAloudSpeed, speed) }
+    }
+
+    fun getReadAloudSpeed(): Float {
+        return sharedPreferences.getFloat(readAloudSpeed, 1f)
     }
 
     fun setUserId(str: Long) {

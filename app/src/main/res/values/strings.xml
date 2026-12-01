@@ -103,4 +103,22 @@
     <string name="pdf_settings_letter_spacing_title">Letter spacing</string>
     <string name="pdf_settings_page_width_title">Page width</string>
 
+    <string name="read_aloud">Read aloud</string>
+    <string name="read_aloud_play">Play</string>
+    <string name="read_aloud_pause">Pause</string>
+    <string name="read_aloud_replay">Play again</string>
+    <string name="read_aloud_previous">Previous sentence</string>
+    <string name="read_aloud_next">Next sentence</string>
+    <string name="read_aloud_speed">Playback speed</string>
+    <string name="read_aloud_close">Stop reading aloud</string>
+    <string name="read_aloud_position">Reading position</string>
+    <string name="read_aloud_preparing">Preparing audio…</string>
+    <string name="read_aloud_retry">Retry</string>
+    <string name="read_aloud_finished">Finished reading</string>
+    <string name="read_aloud_page">Page %1$d</string>
+    <string name="read_aloud_channel_name">Read aloud playback</string>
+    <string name="read_aloud_error_unavailable">Read aloud isn’t available for this document.</string>
+    <string name="read_aloud_error_no_text">This document has no text to read.</string>
+    <string name="read_aloud_error_no_voice">No text-to-speech voice is installed. Add one in Settings › Text-to-speech output.</string>
+
 </resources>
