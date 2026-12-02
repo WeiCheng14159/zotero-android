@@ -34,8 +34,10 @@ android {
         applicationId = BuildConfig.appId
         minSdk = BuildConfig.minSdkVersion
         targetSdk = BuildConfig.targetSdk
-        versionCode = BuildConfig.versionCode
-        versionName = BuildConfig.version.name
+        // Zotero Podcast releases are stamped from the git tag: -PreleaseVersion=1.2.3 (see release.yml)
+        val releaseVersion = (project.findProperty("releaseVersion") as String?)?.takeIf { it.isNotBlank() }
+        versionCode = releaseVersion?.let(::releaseVersionCode) ?: BuildConfig.versionCode
+        versionName = releaseVersion ?: BuildConfig.version.name
         testInstrumentationRunner = Libs.androidJUnitRunner
 
         buildConfigField("String", "BASE_API_URL", "\"https://api.zotero.org\"")
@@ -186,6 +188,13 @@ kapt {
 
 hilt {
     enableAggregatingTask = false
+}
+
+/** 1.2.3 -> 10203; a pre-release suffix (1.2.3-beta.1) is ignored. Always above upstream's build numbers. */
+fun releaseVersionCode(version: String): Int {
+    val parts = version.substringBefore('-').split('.').map { it.toInt() }
+    require(parts.size == 3 && parts[1] < 100 && parts[2] < 100) { "Release version must be MAJOR.MINOR.PATCH: $version" }
+    return parts[0] * 10_000 + parts[1] * 100 + parts[2]
 }
 
 fun readPspdfkitKey() : String {

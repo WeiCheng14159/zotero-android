@@ -73,6 +73,9 @@ git tag -a v1.0.0 -m "Zotero Podcast 1.0.0"
 git push origin v1.0.0          # v1.1.0-beta.1 style tags become pre-releases
 ```
 
+The tag sets the app's version: `v1.2.3` builds versionName `1.2.3` and versionCode `10203`, so each release
+installs over the previous one. Local builds can do the same with `./gradlew assembleDevDebug -PreleaseVersion=1.2.3`.
+
 ## Project layout
 
 The read-aloud feature lives in

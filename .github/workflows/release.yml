@@ -33,7 +33,13 @@ jobs:
         run: ./gradlew testDevDebugUnitTest
 
       - name: Build APK
-        run: ./gradlew assembleDevDebug
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME is not vMAJOR.MINOR.PATCH[-suffix]"
+            exit 1
+          fi
+          ./gradlew assembleDevDebug -PreleaseVersion="$version"
 
       - name: Package release files
         run: |
