@@ -140,6 +140,14 @@ android {
 
     androidComponents {
         beforeVariants { it.ignoreUnusedVariants() }
+        // The deliverable is "Zotero Podcast.apk" rather than app-<flavor>-<buildType>.apk.
+        onVariants { variant ->
+            variant.outputs.forEach { output ->
+                (output as? com.android.build.api.variant.impl.VariantOutputImpl)
+                    ?.outputFileName
+                    ?.set("$APK_NAME.apk")
+            }
+        }
     }
 }
 
@@ -189,6 +197,9 @@ kapt {
 hilt {
     enableAggregatingTask = false
 }
+
+/** File name (without extension) of the APK the build produces. */
+val APK_NAME = "Zotero Podcast"
 
 /** 1.2.3 -> 10203; a pre-release suffix (1.2.3-beta.1) is ignored. Always above upstream's build numbers. */
 fun releaseVersionCode(version: String): Int {

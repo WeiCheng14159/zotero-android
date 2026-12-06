@@ -36,16 +36,11 @@ jobs:
       - name: Build debug APK
         run: ./gradlew assembleDevDebug
 
-      - name: Name APK after the commit
-        run: |
-          mkdir -p dist
-          cp app/build/outputs/apk/dev/debug/app-dev-debug.apk "dist/zotero-podcast-${GITHUB_SHA::7}.apk"
-
       - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
-          name: zotero-podcast-apk
-          path: dist/*.apk
+          name: Zotero Podcast APK
+          path: app/build/outputs/apk/dev/debug/Zotero Podcast.apk
           if-no-files-found: error
           retention-days: 14
 

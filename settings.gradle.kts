@@ -14,5 +14,5 @@ pluginManagement {
         kotlin("plugin.compose") version "2.4.10"
     }
 }
-rootProject.name = "Zotero"
+rootProject.name = "Zotero Podcast"
 include("app")
