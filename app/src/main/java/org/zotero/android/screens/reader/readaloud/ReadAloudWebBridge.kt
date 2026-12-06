@@ -15,12 +15,16 @@ data class ReadAloudSegment(
     val text: String,
     /** 0-based PDF page the segment starts on; null for EPUB / snapshots. */
     val pageIndex: Int?,
+    /** Top-level structured-document-text block the segment starts in. */
+    val block: Int = -1,
 )
 
 data class ReadAloudDocument(
     val segments: List<ReadAloudSegment>,
     /** Segment at the top of what the reader currently shows. */
     val visibleIndex: Int,
+    val outline: List<ReadAloudOutlineEntry> = emptyList(),
+    val headings: List<ReadAloudHeading> = emptyList(),
 )
 
 /**
@@ -90,10 +94,29 @@ class ReadAloudWebBridge @Inject constructor(
             ReadAloudSegment(
                 text = obj["t"]?.asString.orEmpty(),
                 pageIndex = obj["p"]?.takeIf { !it.isJsonNull }?.asInt,
+                block = obj["b"]?.takeIf { !it.isJsonNull }?.asInt ?: -1,
             )
         }
+        val outline = result.getAsJsonArray("outline")?.map { element ->
+            val obj = element.asJsonObject
+            ReadAloudOutlineEntry(
+                title = obj["t"]?.asString.orEmpty(),
+                depth = obj["d"]?.asInt ?: 0,
+                block = obj["b"]?.asInt ?: 0,
+                native = obj["n"]?.asBoolean ?: false,
+            )
+        }.orEmpty()
+        val headings = result.getAsJsonArray("headings")?.map { element ->
+            val obj = element.asJsonObject
+            ReadAloudHeading(title = obj["t"]?.asString.orEmpty(), block = obj["b"]?.asInt ?: 0)
+        }.orEmpty()
         val visibleIndex = result["start"]?.asInt ?: 0
-        return ReadAloudDocument(segments = segments, visibleIndex = visibleIndex.coerceIn(0, (segments.size - 1).coerceAtLeast(0)))
+        return ReadAloudDocument(
+            segments = segments,
+            visibleIndex = visibleIndex.coerceIn(0, (segments.size - 1).coerceAtLeast(0)),
+            outline = outline,
+            headings = headings,
+        )
     }
 
     /** Spotlights segment [index] in the document and scrolls to it if needed. */
@@ -135,7 +158,7 @@ class ReadAloudWebBridge @Inject constructor(
         val INSTALL_SCRIPT = """
             (function () {
               if (window.__zoteroReadAloud) { return 'ok'; }
-              var zra = { status: 'idle', error: null, segments: null, start: 0, jump: null, lastError: null };
+              var zra = { status: 'idle', error: null, segments: null, outline: [], headings: [], start: 0, jump: null, lastError: null };
 
               function report(e) {
                 zra.lastError = String(e && e.stack || e);
@@ -187,6 +210,34 @@ class ReadAloudWebBridge @Inject constructor(
                 view.__zoteroReadAloudHooked = true;
               }
 
+              // Outline entries and headings, for splitting the document into chapters.
+              async function collectStructure(root) {
+                zra.outline = [];
+                zra.headings = [];
+                try {
+                  var sdt = await root._loadSDT();
+                  var structure = sdt && sdt.structure;
+                  if (!structure) { return; }
+                  var textOf = function (node) {
+                    return (node.content || []).map(function (c) { return c.text || ''; }).join('').replace(/\s+/g, ' ').trim();
+                  };
+                  var walk = function (items, depth) {
+                    (items || []).forEach(function (item) {
+                      // Entries without a ref (e.g. pointing at a page) are skipped without deepening their children.
+                      var hasRef = !!(item.ref && item.ref.length);
+                      if (hasRef) {
+                        zra.outline.push({ t: item.title || '', d: depth, b: item.ref[0], n: item.source === 'native' });
+                      }
+                      walk(item.children, hasRef ? depth + 1 : depth);
+                    });
+                  };
+                  walk(structure.catalog && structure.catalog.outline, 0);
+                  (structure.content || []).forEach(function (node, i) {
+                    if (node.type === 'heading') { zra.headings.push({ t: textOf(node), b: i }); }
+                  });
+                } catch (e) { report(e); }
+              }
+
               zra.prepare = function () {
                 zra.status = 'loading';
                 zra.error = null;
@@ -202,6 +253,7 @@ class ReadAloudWebBridge @Inject constructor(
                         catch (e) { segments[i].sourcePosition = null; }
                       }
                       zra.segments = segments;
+                      await collectStructure(root);
                     }
                     zra.start = 0;
                     try {
@@ -225,10 +277,13 @@ class ReadAloudWebBridge @Inject constructor(
                 return JSON.stringify({
                   status: 'ready',
                   start: zra.start,
+                  outline: zra.outline,
+                  headings: zra.headings,
                   segments: zra.segments.map(function (s) {
                     var page = s.sourcePosition && typeof s.sourcePosition.pageIndex === 'number'
                       ? s.sourcePosition.pageIndex : null;
-                    return { t: s.text, p: page };
+                    var block = s.position && s.position.start ? s.position.start[0] : -1;
+                    return { t: s.text, p: page, b: block };
                   })
                 });
               };

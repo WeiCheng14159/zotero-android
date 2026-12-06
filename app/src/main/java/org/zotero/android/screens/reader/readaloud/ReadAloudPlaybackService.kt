@@ -248,8 +248,10 @@ class ReadAloudPlaybackService : Service() {
             }
         )
         ReadAloudPhase.finished -> getString(R.string.read_aloud_finished)
-        else -> state.pageIndex?.let { getString(R.string.read_aloud_page, it + 1) }
-            ?: getString(R.string.read_aloud)
+        else -> listOfNotNull(
+            state.chapters.getOrNull(state.currentChapter)?.label(::getString),
+            state.pageIndex?.let { getString(R.string.read_aloud_page, it + 1) },
+        ).joinToString(" · ").ifEmpty { getString(R.string.read_aloud) }
     }
 
     private fun action(@DrawableRes icon: Int, title: Int, action: String): Notification.Action =

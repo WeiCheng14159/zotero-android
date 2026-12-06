@@ -16,6 +16,10 @@ that reads PDFs aloud with a podcast-style player, including in the background w
 - **Podcast-style player** docked under the top bar: play / pause, previous / next sentence, a seek bar with
   elapsed and remaining time, and playback speed from 0.75× to 2× (remembered).
   It shrinks to a slim mini player in full-screen mode.
+- **Sections on the progress bar.** The paper is split into its sections (title & authors, abstract,
+  introduction, method, evaluation, conclusion, references, …) shown as chapters on the seek bar.
+  Tap near a chapter boundary or pick one from the Sections menu to jump straight there; parts most
+  listeners skip (front matter, acknowledgments, references, appendix) are drawn fainter.
 - **Follows along.** The sentence being read is highlighted and kept in view; tap a paragraph's
   “read from here” button to jump.
 - **Background playback.** Keeps reading with the screen off or in another app, with controls in the
@@ -30,7 +34,7 @@ Read aloud is currently available for PDFs.
 
 ## Install
 
-1. Download `zotero-podcast-<version>.apk` from the [latest release](https://github.com/WeiCheng14159/zotero-android/releases),
+1. Download `Zotero-Podcast-<version>.apk` from the [latest release](https://github.com/WeiCheng14159/zotero-android/releases),
    or the APK artifact of any [CI run](https://github.com/WeiCheng14159/zotero-android/actions/workflows/ci.yml).
 2. Open it on the phone and allow installing from that source when asked.
 
@@ -52,7 +56,7 @@ for s in bundle_translators.py bundle_translation.py bundle_pdf-worker.py bundle
 for s in bundle_utilities.sh bundle_reader.sh bundle_document-worker.sh; do bash scripts/$s; done
 
 ./gradlew testDevDebugUnitTest assembleDevDebug
-adb install -r app/build/outputs/apk/dev/debug/app-dev-debug.apk
+adb install -r "app/build/outputs/apk/dev/debug/Zotero Podcast.apk"
 ```
 
 ## CI/CD
@@ -88,6 +92,7 @@ The read-aloud feature lives in
 | `ReadAloudWebBridge` | Sentence segments and highlighting from the bundled Zotero reader |
 | `ReadAloudPlayerBar` | Compose player UI |
 | `ReadAloudPlaybackService` | Foreground media service: notification, lock screen, wake lock |
+| `ReadAloudChapters` | Splits the paper into sections from the document outline, headings and inline abstract |
 | `ReadAloudMedia`, `ReadAloudText` | Pure helpers, covered by unit tests |
 
 ## Known limitations

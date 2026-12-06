@@ -9,6 +9,23 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -131,30 +148,79 @@ private enum class PlayerLayout {
 @Composable
 private fun FullPlayer(state: ReadAloudState, controller: ReadAloudController) {
     var dragFraction by remember { mutableStateOf<Float?>(null) }
+    // Section the drag snapped to, so releasing there starts exactly at its first sentence.
+    var snappedChapter by remember { mutableIntStateOf(-1) }
+    val haptics = LocalHapticFeedback.current
+    // Snapping covers a fixed width on screen, not a share of the document.
+    var trackWidthPx by remember { mutableIntStateOf(0) }
+    val snapWidthPx = with(LocalDensity.current) { SNAP_WIDTH.toPx() }
+    val snapTolerance = if (trackWidthPx > 0) snapWidthPx / trackWidthPx else 0f
+    val sectionStarts = state.chapterFractions
     val shownFraction = dragFraction ?: state.progress
     val shownElapsed = dragFraction?.let(controller::previewElapsedMs) ?: state.elapsedMs
     val positionDescription = stringResource(Strings.read_aloud_position)
 
     Column(modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 4.dp)) {
+        if (state.chapters.isNotEmpty()) {
+            val shownChapter = dragFraction
+                ?.let { fraction -> sectionStarts.indexOfLast { it <= fraction + SNAP_EPSILON } }
+                ?: state.currentChapter
+            SectionSelector(state = state, shownChapter = shownChapter, onSelect = controller::seekToChapter)
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             TimeLabel(ReadAloudText.formatDuration(shownElapsed), TextAlign.Start)
-            Slider(
-                value = shownFraction,
-                onValueChange = { dragFraction = it },
-                onValueChangeFinished = {
-                    dragFraction?.let(controller::seekTo)
-                    dragFraction = null
-                },
-                enabled = state.hasContent,
-                colors = SliderDefaults.colors(
-                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                ),
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .weight(1f)
                     .height(32.dp)
                     .padding(horizontal = 8.dp)
-                    .semantics { contentDescription = positionDescription },
-            )
+                    .onSizeChanged { trackWidthPx = it.width },
+            ) {
+                SectionTrack(
+                    fraction = shownFraction,
+                    sectionStarts = sectionStarts.ifEmpty { listOf(0f) },
+                    skippable = state.chapters.map { it.kind.isSkippable },
+                    enabled = state.hasContent,
+                    // The slider's track runs between the centers of the thumb at either end.
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = THUMB_HALF_WIDTH),
+                )
+                Slider(
+                    value = shownFraction,
+                    onValueChange = { raw ->
+                        val snap = ReadAloudChapters.snapIndex(sectionStarts, raw, snapTolerance)
+                        if (snap >= 0 && snap != snappedChapter) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        snappedChapter = snap
+                        dragFraction = if (snap >= 0) sectionStarts[snap] else raw
+                    },
+                    onValueChangeFinished = {
+                        if (snappedChapter >= 0) {
+                            controller.seekToChapter(snappedChapter)
+                        } else {
+                            dragFraction?.let(controller::seekTo)
+                        }
+                        dragFraction = null
+                        snappedChapter = -1
+                    },
+                    enabled = state.hasContent,
+                    // The track is drawn by SectionTrack underneath.
+                    colors = SliderDefaults.colors(
+                        activeTrackColor = Color.Transparent,
+                        inactiveTrackColor = Color.Transparent,
+                        disabledActiveTrackColor = Color.Transparent,
+                        disabledInactiveTrackColor = Color.Transparent,
+                        activeTickColor = Color.Transparent,
+                        inactiveTickColor = Color.Transparent,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { contentDescription = positionDescription },
+                )
+            }
             TimeLabel(
                 "-" + ReadAloudText.formatDuration((state.totalMs - shownElapsed).coerceAtLeast(0L)),
                 TextAlign.End,
@@ -184,6 +250,126 @@ private fun FullPlayer(state: ReadAloudState, controller: ReadAloudController) {
             }
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
                 PlayerIconButton(Drawables.read_aloud_close, Strings.read_aloud_close, controller::close)
+            }
+        }
+    }
+}
+
+/**
+ * Progress track split into the paper's sections, like chapters in a podcast. Sections that are
+ * usually skipped (front matter, acknowledgments, references, appendix) are drawn fainter.
+ */
+@Composable
+private fun SectionTrack(
+    fraction: Float,
+    sectionStarts: List<Float>,
+    skippable: List<Boolean>,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val active = MaterialTheme.colorScheme.primary.let { if (enabled) it else it.copy(alpha = 0.38f) }
+    val inactive = MaterialTheme.colorScheme.surfaceContainerHighest
+    Canvas(modifier = modifier.height(TRACK_HEIGHT)) {
+        val gap = SECTION_GAP.toPx()
+        val radius = CornerRadius(size.height / 2, size.height / 2)
+        val progressX = fraction.coerceIn(0f, 1f) * size.width
+        sectionStarts.forEachIndexed { i, start ->
+            val end = sectionStarts.getOrNull(i + 1) ?: 1f
+            val left = start * size.width + if (i > 0) gap / 2 else 0f
+            val right = end * size.width - if (i < sectionStarts.lastIndex) gap / 2 else 0f
+            if (right <= left) return@forEachIndexed
+            val faint = skippable.getOrElse(i) { false }
+            drawRoundRect(
+                color = if (faint) inactive.copy(alpha = 0.45f) else inactive,
+                topLeft = Offset(left, 0f),
+                size = Size(right - left, size.height),
+                cornerRadius = radius,
+            )
+            val activeRight = minOf(right, progressX)
+            if (activeRight > left) {
+                drawRoundRect(
+                    color = if (faint) active.copy(alpha = active.alpha * 0.55f) else active,
+                    topLeft = Offset(left, 0f),
+                    size = Size(activeRight - left, size.height),
+                    cornerRadius = radius,
+                )
+            }
+        }
+    }
+}
+
+/** The section being read; opens a list of all sections to jump to. */
+@Composable
+private fun SectionSelector(state: ReadAloudState, shownChapter: Int, onSelect: (Int) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val chapter = state.chapters.getOrNull(shownChapter) ?: state.chapters.first()
+    val label = chapter.title.ifBlank { stringResource(chapter.fallbackLabel()) }
+    val description = stringResource(Strings.read_aloud_sections) + ": " + label
+    Box {
+        TextButton(
+            onClick = { expanded = true },
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+            modifier = Modifier
+                .height(32.dp)
+                .semantics { contentDescription = description },
+        ) {
+            Icon(
+                painter = painterResource(Drawables.read_aloud_sections),
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Icon(
+                painter = painterResource(Drawables.read_aloud_expand),
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.heightIn(max = 440.dp),
+        ) {
+            state.chapters.forEachIndexed { i, item ->
+                val isCurrent = i == state.currentChapter
+                val startMs = (state.chapterFractions.getOrElse(i) { 0f } * state.totalMs).toLong()
+                DropdownMenuItem(
+                    leadingIcon = {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .background(
+                                    color = if (isCurrent) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                    shape = CircleShape,
+                                ),
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = item.title.ifBlank { stringResource(item.fallbackLabel()) },
+                            color = if (item.kind.isSkippable) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    trailingIcon = { TimeLabel(ReadAloudText.formatDuration(startMs), TextAlign.End) },
+                    onClick = {
+                        expanded = false
+                        onSelect(i)
+                    },
+                )
             }
         }
     }
@@ -307,3 +493,11 @@ private fun TimeLabel(text: String, align: TextAlign) {
         modifier = Modifier.widthIn(min = 44.dp),
     )
 }
+
+private val TRACK_HEIGHT = 8.dp
+private val SECTION_GAP = 3.dp
+/** Half the width of the default Material 3 slider thumb (a 4 dp handle). */
+private val THUMB_HALF_WIDTH = 2.dp
+/** Seeking within this distance of a section start on screen lands exactly on it. */
+private val SNAP_WIDTH = 12.dp
+private const val SNAP_EPSILON = 0.0001f

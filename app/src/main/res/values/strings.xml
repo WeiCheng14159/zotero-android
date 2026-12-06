@@ -117,6 +117,9 @@
     <string name="read_aloud_finished">Finished reading</string>
     <string name="read_aloud_page">Page %1$d</string>
     <string name="read_aloud_channel_name">Read aloud playback</string>
+    <string name="read_aloud_sections">Sections</string>
+    <string name="read_aloud_section_front_matter">Title &amp; authors</string>
+    <string name="read_aloud_section_main_text">Main text</string>
     <string name="read_aloud_error_unavailable">Read aloud isn’t available for this document.</string>
     <string name="read_aloud_error_no_text">This document has no text to read.</string>
     <string name="read_aloud_error_no_voice">No text-to-speech voice is installed. Add one in Settings › Text-to-speech output.</string>

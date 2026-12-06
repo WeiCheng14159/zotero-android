@@ -39,7 +39,14 @@ data class ReadAloudState(
     val error: ReadAloudError? = null,
     /** Title of the paper, for the system media controls. */
     val title: String = "",
+    /** Top-level sections of the paper, for the progress bar and the sections menu. */
+    val chapters: List<ReadAloudChapter> = emptyList(),
+    /** Where each of [chapters] starts, as a fraction of the whole document (0..1). */
+    val chapterFractions: List<Float> = emptyList(),
 ) {
+    /** Index in [chapters] of the section being read, or -1. */
+    val currentChapter: Int get() = ReadAloudChapters.indexAt(chapters, currentIndex)
+
     val isVisible: Boolean get() = phase != ReadAloudPhase.closed
     val isPlaying: Boolean get() = phase == ReadAloudPhase.playing
     val hasContent: Boolean get() = segmentCount > 0
@@ -216,6 +223,12 @@ class ReadAloudController @Inject constructor(
         seekToSegment(ReadAloudText.segmentIndexForOffset(segmentStarts, offset))
     }
 
+    /** Jumps to the start of section [chapterIndex] of [ReadAloudState.chapters]. */
+    fun seekToChapter(chapterIndex: Int) {
+        val chapter = _state.value.chapters.getOrNull(chapterIndex) ?: return
+        seekToSegment(chapter.startIndex)
+    }
+
     override fun seekToMs(positionMs: Long) {
         seekTo(ReadAloudMedia.seekFraction(positionMs, _state.value.totalMs))
     }
@@ -287,7 +300,12 @@ class ReadAloudController @Inject constructor(
         segmentStarts = emptyList()
         totalChars = 0
         lastSpeakableIndex = -1
-        _state.update { it.copy(currentIndex = 0, segmentCount = 0, elapsedMs = 0L, totalMs = 0L, pageIndex = null) }
+        _state.update {
+            it.copy(
+                currentIndex = 0, segmentCount = 0, elapsedMs = 0L, totalMs = 0L, pageIndex = null,
+                chapters = emptyList(), chapterFractions = emptyList(),
+            )
+        }
     }
 
     fun release() {
@@ -318,10 +336,20 @@ class ReadAloudController @Inject constructor(
         pieces = newPieces
         totalChars = offset
         lastSpeakableIndex = newLastSpeakable
+        val chapters = try {
+            ReadAloudChapters.detect(document.segments, document.outline, document.headings)
+        } catch (e: Exception) {
+            Timber.e(e, "ReadAloudController: could not split the document into sections")
+            emptyList()
+        }
         _state.update {
             it.copy(
                 segmentCount = segments.size,
                 totalMs = ReadAloudText.estimateDurationMs(totalChars, it.speed),
+                chapters = chapters,
+                chapterFractions = chapters.map { chapter ->
+                    segmentStarts[chapter.startIndex].toFloat() / totalChars.coerceAtLeast(1)
+                },
             )
         }
     }
